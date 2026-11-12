@@ -72,6 +72,12 @@ pub fn switchBranch(io: std.Io, dir: std.Io.Dir, branch: []const u8) !void {
         return error.GitSwitchBranchFailed;
 }
 
+pub fn deleteBranch(io: std.Io, dir: std.Io.Dir, branch: []const u8) !void {
+    const code = try runCommand(io, dir, &.{ "git", "branch", "-D", branch });
+    if (code != 0)
+        return error.GitDeleteBranchFailed;
+}
+
 pub fn push(io: std.Io, dir: std.Io.Dir) !void {
     // `--set-upstream` is needed because the branch was just created, and has no upstream branch
     // yet. Without it, `git push` fails unless the user has `push.autoSetupRemote` configured.
@@ -133,9 +139,7 @@ pub fn pruneBranches(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !void 
         if (std.mem.eql(u8, head_branch, current_branch))
             continue;
 
-        const code_delete = try runCommand(io, dir, &.{ "git", "branch", "-D", head_branch });
-        if (code_delete != 0)
-            return error.GitBranchDeleteFailed;
+        try deleteBranch(io, dir, head_branch);
     }
 }
 

@@ -724,39 +724,38 @@ fn pkgsAddInner(prog: *Program, add_pkg: AddPackage, options: PackagesAddOptions
         .download_uri = add_pkg.download,
         .target = .{ .os = builtin.os.tag, .arch = builtin.target.cpu.arch },
     });
-    const old_pkg = try pkgs.update(pkg, .{ .description = options.update_description });
 
+    const base_branch = if (options.pr) try git.currentBranch(arena, io, pkgs_ini_dir) else "";
+    const pr_branch = try std.fmt.allocPrint(arena, "{s}-{s}", .{ pkg.name, pkg.pkg.info.version });
+
+    if (options.pr) {
+        try git.pruneBranches(prog.init.arena.allocator(), prog.init.io, pkgs_ini_dir);
+        try git.createBranch(io, pkgs_ini_dir, pr_branch);
+    }
+    defer if (options.pr) git.switchBranch(io, pkgs_ini_dir, base_branch) catch {};
+
+    const old_pkg = try pkgs.update(pkg, .{ .description = options.update_description });
     try pkgs.writeToFile(io, pkgs_ini_file);
     try pkgs_ini_file.sync(io);
 
     if (!options.commit and !options.pr)
         return;
 
-    // Pruning stale PR branches only makes sense when dipm is about to create and push a branch.
-    // A plain `-c` commit must also work in a repository that has no remote at all.
-    if (options.pr)
-        try git.pruneBranches(prog.init.arena.allocator(), prog.init.io, pkgs_ini_dir);
-
-    if (!try git.hasDiffForFile(prog.init.arena.allocator(), io, pkgs_ini_dir, pkgs_ini_base_name))
+    if (!try git.hasDiffForFile(prog.init.arena.allocator(), io, pkgs_ini_dir, pkgs_ini_base_name)) {
+        if (options.pr) {
+            try git.switchBranch(io, pkgs_ini_dir, base_branch);
+            try git.deleteBranch(io, pkgs_ini_dir, pr_branch);
+        }
         return;
+    }
 
     const msg = try git.createCommitMessage(arena, pkg, old_pkg, .{
         .description = options.update_description,
     });
-
     if (options.pr) {
-        const base_branch = try git.currentBranch(arena, io, pkgs_ini_dir);
-        const pr_branch = try std.fmt.allocPrint(arena, "{s}-{s}", .{
-            pkg.name, pkg.pkg.info.version,
-        });
-
-        try git.createBranch(io, pkgs_ini_dir, pr_branch);
-        errdefer git.switchBranch(io, pkgs_ini_dir, base_branch) catch {};
-
         try git.commitFile(io, pkgs_ini_dir, pkgs_ini_base_name, msg);
         try git.push(io, pkgs_ini_dir);
         try git.createPullRequest(io, pkgs_ini_dir, .{ .base = base_branch });
-        try git.switchBranch(io, pkgs_ini_dir, base_branch);
     } else {
         try git.commitFile(io, pkgs_ini_dir, pkgs_ini_base_name, msg);
     }
