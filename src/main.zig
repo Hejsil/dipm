@@ -704,6 +704,10 @@ fn pkgsAddInner(prog: *Program, add_pkg: AddPackage, options: PackagesAddOptions
     var pkgs_ini_dir = try cwd.openDir(io, pkgs_ini_dir_path, .{});
     defer pkgs_ini_dir.close(io);
 
+    if (options.pr) {
+        try git.pruneBranches(arena, prog.init.io, pkgs_ini_dir);
+    }
+
     const pkgs_ini_file = try pkgs_ini_dir.openFile(io, pkgs_ini_base_name, .{ .mode = .read_write });
     defer pkgs_ini_file.close(io);
 
@@ -716,7 +720,7 @@ fn pkgsAddInner(prog: *Program, add_pkg: AddPackage, options: PackagesAddOptions
     const pkg = try Package.fromUrl(.{
         .io = prog.init.io,
         .gpa = prog.init.gpa,
-        .arena = pkgs.arena(),
+        .arena = arena,
         .http_client = &http_client,
         .progress = progress,
         .name = add_pkg.name,
@@ -729,7 +733,6 @@ fn pkgsAddInner(prog: *Program, add_pkg: AddPackage, options: PackagesAddOptions
     const pr_branch = try std.fmt.allocPrint(arena, "{s}-{s}", .{ pkg.name, pkg.pkg.info.version });
 
     if (options.pr) {
-        try git.pruneBranches(prog.init.arena.allocator(), prog.init.io, pkgs_ini_dir);
         try git.createBranch(io, pkgs_ini_dir, pr_branch);
     }
     defer if (options.pr) git.switchBranch(io, pkgs_ini_dir, base_branch) catch {};
@@ -741,7 +744,7 @@ fn pkgsAddInner(prog: *Program, add_pkg: AddPackage, options: PackagesAddOptions
     if (!options.commit and !options.pr)
         return;
 
-    if (!try git.hasDiffForFile(prog.init.arena.allocator(), io, pkgs_ini_dir, pkgs_ini_base_name)) {
+    if (!try git.hasDiffForFile(arena, io, pkgs_ini_dir, pkgs_ini_base_name)) {
         if (options.pr) {
             try git.switchBranch(io, pkgs_ini_dir, base_branch);
             try git.deleteBranch(io, pkgs_ini_dir, pr_branch);
