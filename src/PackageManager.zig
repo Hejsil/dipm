@@ -394,7 +394,7 @@ fn installGeneric(io: std.Io, the_install: Package.Install, from_dir: std.Io.Dir
 
             try fs.copyTree(io, child_from_dir, tmp_dir.dir);
 
-            if (fs.exists(io, child_to_dir, install_base_name))
+            if (try fs.exists(io, child_to_dir, install_base_name))
                 return error.PathAlreadyExists;
 
             // RACE: If something is fast enough, it could write to `the_install.to` before

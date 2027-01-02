@@ -440,10 +440,12 @@ pub fn copyTree(io: std.Io, from_dir: std.Io.Dir, to_dir: std.Io.Dir) !void {
     };
 }
 
-pub fn exists(io: std.Io, dir: std.Io.Dir, path: []const u8) bool {
-    _ = dir.statFile(io, path, .{}) catch |err| switch (err) {
+/// Whether `path` exists in `dir`. A symlink at `path` counts, whether or not its target does,
+/// and any error other than "not found" is passed on instead of answered with "exists".
+pub fn exists(io: std.Io, dir: std.Io.Dir, path: []const u8) !bool {
+    _ = dir.statFile(io, path, .{ .follow_symlinks = false }) catch |err| switch (err) {
         error.FileNotFound => return false,
-        else => return true,
+        else => |e| return e,
     };
 
     return true;
