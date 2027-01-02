@@ -119,7 +119,13 @@ pub fn hasFailed(diag: Diagnostics) bool {
             return true;
     }
 
-    return false;
+    // Warnings that say the request was not carried out at all. A script that runs
+    // `dipm install x && use x` must not go on as if the package was installed. "already
+    // installed" and "up to date" leave the machine in the state that was asked for.
+    const not_carried_out = diag.warnings.not_found.items.len != 0 or
+        diag.warnings.not_found_for_target.items.len != 0 or
+        diag.warnings.not_installed.items.len != 0;
+    return not_carried_out;
 }
 
 pub fn donate(diag: *Diagnostics, pkg: PackageDonate) !void {

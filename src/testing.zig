@@ -195,7 +195,8 @@ test "dipm uninstall test-file" {
     var prefix = try setupPrefix(.{ .version = "0.1.0" });
     defer prefix.deinit();
 
-    try prefix.run(&.{ "uninstall", "test-file" });
+    // A package that is not installed was not uninstalled, so the exit code says so.
+    try std.testing.expectError(Diagnostics.Error.DiagnosticsReported, prefix.run(&.{ "uninstall", "test-file" }));
     try prefix.expectFile("stderr",
         \\⚠ test-file
         \\└── Package is not installed
@@ -219,7 +220,7 @@ test "dipm install test-file && dipm uninstall test-file && dipm uninstall test-
         \\
     );
 
-    try prefix.run(&.{ "uninstall", "test-file" });
+    try std.testing.expectError(Diagnostics.Error.DiagnosticsReported, prefix.run(&.{ "uninstall", "test-file" }));
     try prefix.expectFile("stderr",
         \\⚠ test-file
         \\└── Package is not installed
@@ -423,7 +424,7 @@ test "dipm install not-found" {
     var prefix = try setupPrefix(.{ .version = "0.1.0" });
     defer prefix.deinit();
 
-    try prefix.run(&.{ "install", "not-found" });
+    try std.testing.expectError(Diagnostics.Error.DiagnosticsReported, prefix.run(&.{ "install", "not-found" }));
     try prefix.expectFile("stderr",
         \\⚠ not-found
         \\└── Package not found
@@ -452,7 +453,7 @@ test "dipm install not-found not-found" {
     var prefix = try setupPrefix(.{ .version = "0.1.0" });
     defer prefix.deinit();
 
-    try prefix.run(&.{ "install", "not-found", "not-found" });
+    try std.testing.expectError(Diagnostics.Error.DiagnosticsReported, prefix.run(&.{ "install", "not-found", "not-found" }));
     try prefix.expectFile("stderr",
         \\⚠ not-found
         \\└── Package not found
