@@ -52,6 +52,18 @@ fn runCommand(io: std.Io, dir: std.Io.Dir, argv: []const []const u8) !u8 {
     };
 }
 
+fn eqlStrings(a: []const []const u8, b: []const []const u8) bool {
+    if (a.len != b.len)
+        return false;
+
+    for (a, b) |x, y| {
+        if (!std.mem.eql(u8, x, y))
+            return false;
+    }
+
+    return true;
+}
+
 pub const MessageOptions = struct {
     description: bool = false,
 };
@@ -78,6 +90,14 @@ pub fn createCommitMessage(
         return std.fmt.allocPrint(gpa, "{s}: Update url", .{name});
     if (!std.mem.eql(u8, new.pkg.linux_x86_64.hash, old.linux_x86_64.hash))
         return std.fmt.allocPrint(gpa, "{s}: Update hash", .{name});
+    if (!eqlStrings(new.pkg.linux_x86_64.install_bin, old.linux_x86_64.install_bin))
+        return std.fmt.allocPrint(gpa, "{s}: Update install_bin", .{name});
+    if (!eqlStrings(new.pkg.linux_x86_64.install_lib, old.linux_x86_64.install_lib))
+        return std.fmt.allocPrint(gpa, "{s}: Update install_lib", .{name});
+    if (!eqlStrings(new.pkg.linux_x86_64.install_share, old.linux_x86_64.install_share))
+        return std.fmt.allocPrint(gpa, "{s}: Update install_share", .{name});
+    if (!std.mem.eql(u8, new.pkg.update.download, old.update.download))
+        return std.fmt.allocPrint(gpa, "{s}: Update download", .{name});
     if (options.description) {
         if (!std.mem.eql(u8, new.pkg.info.description, old.info.description))
             return std.fmt.allocPrint(gpa, "{s}: Update description", .{name});
@@ -293,6 +313,38 @@ test createCommitMessage {
             .linux_x86_64 = .{
                 .url = "a",
                 .hash = "a",
+            },
+        },
+    );
+    // An added install entry is not a version bump, and must not land in a commit that says
+    // only that something changed.
+    try expectCreateCommitMessage(
+        "dipm: Update install_bin",
+        .{
+            .name = "dipm",
+            .pkg = .{
+                .info = .{
+                    .version = "0.1.0",
+                    .description = "Description 1",
+                },
+                .update = .{},
+                .linux_x86_64 = .{
+                    .url = "a",
+                    .hash = "a",
+                    .install_bin = &.{ "a", "b" },
+                },
+            },
+        },
+        .{
+            .info = .{
+                .version = "0.1.0",
+                .description = "Description 1",
+            },
+            .update = .{},
+            .linux_x86_64 = .{
+                .url = "a",
+                .hash = "a",
+                .install_bin = &.{"a"},
             },
         },
     );
