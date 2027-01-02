@@ -367,6 +367,9 @@ fn installBin(io: std.Io, the_install: Package.Install, from_dir: std.Io.Dir, to
 }
 
 fn installGeneric(io: std.Io, the_install: Package.Install, from_dir: std.Io.Dir, to_dir: std.Io.Dir) !void {
+    if (!Package.installPathIsSafe(the_install.to) or !Package.installPathIsSafe(the_install.from))
+        return error.UnsafeInstallPath;
+
     const stat = try from_dir.statFile(io, the_install.from, .{});
 
     switch (stat.kind) {
@@ -418,6 +421,9 @@ fn installFile(
     to_dir: std.Io.Dir,
     options: InstallFileOptions,
 ) !void {
+    if (!Package.installPathIsSafe(the_install.to) or !Package.installPathIsSafe(the_install.from))
+        return error.UnsafeInstallPath;
+
     const install_base_name = std.fs.path.basename(the_install.to);
     const child_to_dir_path = std.fs.path.dirname(the_install.to) orelse ".";
     var child_to_dir = try to_dir.createDirPathOpen(io, child_to_dir_path, .{});
@@ -465,8 +471,14 @@ fn pkgsToUninstall(
 }
 
 fn uninstallOneUnchecked(pm: *PackageManager, pkg_name: []const u8, pkg: InstalledPackage) !void {
-    for (pkg.location) |location|
+    for (pkg.location) |location| {
+        // A location outside the prefix is not something dipm installed, and deleting it
+        // could remove a file anywhere on the machine.
+        if (!Package.installPathIsSafe(location))
+            return error.UnsafeInstallPath;
+
         try pm.prefix_dir.deleteTree(pm.io, location);
+    }
     _ = pm.installed.by_name.orderedRemove(pkg_name);
 }
 

@@ -2776,6 +2776,41 @@ fn versionFromTag(tag: []const u8) []const u8 {
     return tag;
 }
 
+/// Whether a path from an install entry stays inside the directory it is applied to. The
+/// package index is not trusted, and an absolute path or a `..` part would reach outside the
+/// prefix on install, and outside it again when the recorded location is deleted on uninstall.
+pub fn installPathIsSafe(install_path: []const u8) bool {
+    if (install_path.len == 0)
+        return false;
+    if (std.fs.path.isAbsolute(install_path))
+        return false;
+
+    var parts = std.mem.tokenizeScalar(u8, install_path, '/');
+    while (parts.next()) |part| {
+        if (std.mem.eql(u8, part, ".."))
+            return false;
+    }
+
+    return true;
+}
+
+fn expectInstallPathSafe(install_path: []const u8, expected: bool) !void {
+    try std.testing.expectEqual(expected, installPathIsSafe(install_path));
+}
+
+test installPathIsSafe {
+    try expectInstallPathSafe("test", true);
+    try expectInstallPathSafe("bin/test", true);
+    try expectInstallPathSafe("share/man/man1/test.1", true);
+    try expectInstallPathSafe("a..b/test", true);
+    try expectInstallPathSafe("", false);
+    try expectInstallPathSafe("/etc/passwd", false);
+    try expectInstallPathSafe("..", false);
+    try expectInstallPathSafe("../test", false);
+    try expectInstallPathSafe("test/../../test", false);
+    try expectInstallPathSafe("bin/../bin/test", false);
+}
+
 /// Compares two package versions part by part. The parts are the runs of characters between
 /// `.`, `_` and `-`, and a part that is all digits is compared as a number. Extra parts count as
 /// `0`, so `1.0.0` and `1.0` are the same version, and `1.0.1` is newer than `1.0`.
