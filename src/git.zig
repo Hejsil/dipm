@@ -416,6 +416,14 @@ test commitFile {
     var repo_dir = try tmp_dir.dir.openDir(io, "repo", .{});
     defer repo_dir.close(io);
 
+    // The commit has to fail because of the hook below, and not because the machine running the
+    // tests has no git identity configured (CI has none), has signing turned on, or points
+    // `core.hooksPath` somewhere else than `.git/hooks`.
+    try runGit(gpa, io, repo_dir, &.{ "git", "config", "user.name", "dipm" });
+    try runGit(gpa, io, repo_dir, &.{ "git", "config", "user.email", "dipm@example.com" });
+    try runGit(gpa, io, repo_dir, &.{ "git", "config", "commit.gpgsign", "false" });
+    try runGit(gpa, io, repo_dir, &.{ "git", "config", "core.hooksPath", ".git/hooks" });
+
     // A failing pre-commit hook makes `git commit` fail and say why.
     try runGit(gpa, io, repo_dir, &.{
         "sh",                                                                                                                                   "-c",
