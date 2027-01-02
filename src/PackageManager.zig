@@ -370,7 +370,9 @@ fn installGeneric(io: std.Io, the_install: Package.Install, from_dir: std.Io.Dir
     if (!Package.installPathIsSafe(the_install.to) or !Package.installPathIsSafe(the_install.from))
         return error.UnsafeInstallPath;
 
-    const stat = try from_dir.statFile(io, the_install.from, .{});
+    // `statFile` follows symlinks by default, so a symlink in the archive was read as the file
+    // or directory it points at, and its target was copied into the prefix.
+    const stat = try from_dir.statFile(io, the_install.from, .{ .follow_symlinks = false });
 
     switch (stat.kind) {
         .directory => {
@@ -397,7 +399,20 @@ fn installGeneric(io: std.Io, the_install: Package.Install, from_dir: std.Io.Dir
 
             try child_to_dir.rename(&tmp_dir.name, child_to_dir, install_base_name, io);
         },
-        .sym_link, .file => return installFile(io, the_install, from_dir, to_dir, .{}),
+        .sym_link => {
+            // Install the symlink as a symlink, the same as `fs.copyTree` does for the contents
+            // of a directory.
+            const install_base_name = std.fs.path.basename(the_install.to);
+            const child_to_dir_path = std.fs.path.dirname(the_install.to) orelse ".";
+            var child_to_dir = try to_dir.createDirPathOpen(io, child_to_dir_path, .{});
+            defer child_to_dir.close(io);
+
+            var link_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+            const link_len = try from_dir.readLink(io, the_install.from, &link_buf);
+
+            try child_to_dir.symLink(io, link_buf[0..link_len], install_base_name, .{});
+        },
+        .file => return installFile(io, the_install, from_dir, to_dir, .{}),
         .block_device,
         .character_device,
         .named_pipe,
