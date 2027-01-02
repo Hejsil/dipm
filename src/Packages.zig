@@ -532,12 +532,22 @@ pub fn update(
                     .new_version = pkg.pkg.info.version,
                     .new_installs = pkg.pkg.linux_x86_64.install_bin,
                 }),
-                .install_lib = try pkgs.updateInstall(.{
-                    .old_version = old_pkg.info.version,
-                    .old_installs = old_pkg.linux_x86_64.install_lib,
-                    .new_version = pkg.pkg.info.version,
-                    .new_installs = pkg.pkg.linux_x86_64.install_lib,
-                }),
+                // Libraries cannot be told apart from other files in the archive, so an update
+                // keeps the `install_lib` entries the package already has. Passing the empty
+                // list from the new package would drop them all.
+                .install_lib = if (pkg.pkg.linux_x86_64.install_lib.len != 0)
+                    try pkgs.updateInstall(.{
+                        .old_version = old_pkg.info.version,
+                        .old_installs = old_pkg.linux_x86_64.install_lib,
+                        .new_version = pkg.pkg.info.version,
+                        .new_installs = pkg.pkg.linux_x86_64.install_lib,
+                    })
+                else
+                    try pkgs.keepInstalls(.{
+                        .old_version = old_pkg.info.version,
+                        .old_installs = old_pkg.linux_x86_64.install_lib,
+                        .new_version = pkg.pkg.info.version,
+                    }),
                 .install_share = try pkgs.updateInstall(.{
                     .old_version = old_pkg.info.version,
                     .old_installs = old_pkg.linux_x86_64.install_share,
@@ -557,6 +567,28 @@ pub fn update(
         pkgs.sort();
         return null;
     }
+}
+
+/// Keeps the given install entries, with the old version in them replaced by the new one.
+fn keepInstalls(pkgs: *Packages, options: struct {
+    old_version: []const u8,
+    old_installs: []const []const u8,
+    new_version: []const u8,
+}) ![]const []const u8 {
+    var res = std.ArrayList([]const u8).empty;
+    try res.ensureUnusedCapacity(pkgs.arena(), options.old_installs.len);
+
+    for (options.old_installs) |old_install| {
+        res.appendAssumeCapacity(try std.mem.replaceOwned(
+            u8,
+            pkgs.arena(),
+            old_install,
+            options.old_version,
+            options.new_version,
+        ));
+    }
+
+    return res.toOwnedSlice(pkgs.arena());
 }
 
 fn updateInstall(pkgs: *Packages, options: struct {
@@ -699,6 +731,65 @@ test update {
         \\install_bin = test3
         \\url = test_url2
         \\hash = test_hash2
+        \\
+    );
+
+    try std.testing.expect(try pkgs.update(.{
+        .name = "test",
+        .pkg = .{
+            .info = .{ .version = "0.3.0" },
+            .update = .{ .version = "https://github.com/test/test" },
+            .linux_x86_64 = .{
+                .hash = "test_hash3",
+                .url = "test_url3",
+                .install_bin = &.{"test3"},
+                .install_lib = &.{ "test:libtest-0.3.0.so", "libtest2-0.3.0.so" },
+            },
+        },
+    }, .{}) != null);
+    try expectWrite(&pkgs,
+        \\[test.info]
+        \\version = 0.3.0
+        \\
+        \\[test.update]
+        \\version = https://github.com/test/test
+        \\
+        \\[test.linux_x86_64]
+        \\install_bin = test3
+        \\install_lib = test:libtest-0.3.0.so
+        \\install_lib = libtest2-0.3.0.so
+        \\url = test_url3
+        \\hash = test_hash3
+        \\
+    );
+
+    // `install_lib` entries cannot be found in the archive, so an update keeps the ones the
+    // package already has instead of dropping them.
+    try std.testing.expect(try pkgs.update(.{
+        .name = "test",
+        .pkg = .{
+            .info = .{ .version = "0.4.0" },
+            .update = .{ .version = "https://github.com/test/test" },
+            .linux_x86_64 = .{
+                .hash = "test_hash4",
+                .url = "test_url4",
+                .install_bin = &.{"test3"},
+            },
+        },
+    }, .{}) != null);
+    try expectWrite(&pkgs,
+        \\[test.info]
+        \\version = 0.4.0
+        \\
+        \\[test.update]
+        \\version = https://github.com/test/test
+        \\
+        \\[test.linux_x86_64]
+        \\install_bin = test3
+        \\install_lib = test:libtest-0.4.0.so
+        \\install_lib = libtest2-0.4.0.so
+        \\url = test_url4
+        \\hash = test_hash4
         \\
     );
 }
