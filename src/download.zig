@@ -26,6 +26,7 @@ pub fn download(options: struct {
         var path_buf: [std.fs.max_path_bytes]u8 = undefined;
         const path = try uri.path.toRaw(&path_buf);
         const file = try std.Io.Dir.cwd().openFile(io, path, .{});
+        defer file.close(io);
 
         var file_buf: [std.heap.page_size_min]u8 = undefined;
         var file_reader = file.reader(io, &file_buf);
@@ -35,7 +36,7 @@ pub fn download(options: struct {
     } else blk: {
         // No downloading using http from tests
         std.debug.assert(!builtin.is_test);
-        const client = options.client.?;
+        const client = options.client orelse return error.NoHttpClient;
 
         var request = try client.request(.GET, uri, .{
             .keep_alive = false,
