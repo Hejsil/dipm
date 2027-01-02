@@ -291,7 +291,7 @@ fn donateCommand(prog: *Program) !void {
 const install_usage =
     \\Install packages
     \\
-    \\Usage: dipm install [options] [pkg]...
+    \\Usage: dipm install [options] <pkg>...
     \\
     \\Options:
     \\  -h, --help
@@ -310,6 +310,13 @@ fn installCommand(prog: *Program) !void {
             pkgs_to_install.appendAssumeCapacity(name);
     }
 
+    // Without a package there is nothing to do, and exiting as if it worked hides a typo such
+    // as `dipm install` for `dipm install <pkg>`.
+    if (pkgs_to_install.items.len == 0) {
+        try prog.stderrWriteAllLocked(install_usage);
+        return error.InvalidArgument;
+    }
+
     var pm = try prog.packageManager(.only_if_required);
     defer pm.deinit();
 
@@ -320,7 +327,7 @@ fn installCommand(prog: *Program) !void {
 const uninstall_usage =
     \\Uninstall packages
     \\
-    \\Usage: dipm uninstall [options] [pkg]...
+    \\Usage: dipm uninstall [options] <pkg>...
     \\
     \\Options:
     \\  -h, --help
@@ -337,6 +344,11 @@ fn uninstallCommand(prog: *Program) !void {
             return prog.stdoutWriteAllLocked(uninstall_usage);
         if (prog.args.positional()) |name|
             pkgs_to_uninstall.appendAssumeCapacity(name);
+    }
+
+    if (pkgs_to_uninstall.items.len == 0) {
+        try prog.stderrWriteAllLocked(uninstall_usage);
+        return error.InvalidArgument;
     }
 
     var pm = try prog.packageManager(.only_if_required);

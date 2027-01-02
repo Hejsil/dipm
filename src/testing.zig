@@ -410,6 +410,15 @@ test "dipm install wrong-hash" {
     );
 }
 
+test "dipm install" {
+    var prefix = try setupPrefix(.{ .version = "0.1.0" });
+    defer prefix.deinit();
+
+    // No package named is a usage error, not a silent success.
+    try std.testing.expectError(error.InvalidArgument, prefix.run(&.{"install"}));
+    try std.testing.expectError(error.InvalidArgument, prefix.run(&.{"uninstall"}));
+}
+
 test "dipm install not-found" {
     var prefix = try setupPrefix(.{ .version = "0.1.0" });
     defer prefix.deinit();
