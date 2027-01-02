@@ -667,13 +667,34 @@ const AddPackage = struct {
 };
 
 fn pkgsAdd(prog: *Program, add_pkg: AddPackage, options: PackagesAddOptions) !void {
-    prog.pkgsAddInner(add_pkg, options) catch |err| {
-        try prog.diag.genericError(.{
+    prog.pkgsAddInner(add_pkg, options) catch |err| switch (err) {
+        // Already reported by the step that failed.
+        Diagnostics.Error.DiagnosticsReported => {},
+        else => try prog.diag.genericError(.{
             .id = add_pkg.name orelse add_pkg.version,
             .msg = "Failed to create pkg from url",
             .err = err,
-        });
+        }),
     };
+}
+
+/// Reports a git step that failed, with what the command said about it, and stops the update.
+/// Without this the user only gets the error name, such as `GitCommitFailed`.
+fn reportGitError(
+    prog: *Program,
+    id: []const u8,
+    msg: []const u8,
+    err: anyerror,
+    detail: []const u8,
+) anyerror {
+    prog.diag.genericError(.{
+        .id = id,
+        .msg = msg,
+        .err = err,
+        .detail = detail,
+    }) catch {};
+
+    return Diagnostics.Error.DiagnosticsReported;
 }
 
 fn pkgsAddInner(prog: *Program, add_pkg: AddPackage, options: PackagesAddOptions) !void {
@@ -740,7 +761,11 @@ fn pkgsAddInner(prog: *Program, add_pkg: AddPackage, options: PackagesAddOptions
     const msg = try git.createCommitMessage(arena, pkg, old_pkg, .{
         .description = options.update_description,
     });
-    try git.commitFile(io, pkgs_ini_dir, pkgs_ini_base_name, msg);
+    var git_error: git.ErrMessage = .{ .gpa = arena };
+    defer git_error.deinit();
+
+    git.commitFile(io, pkgs_ini_dir, pkgs_ini_base_name, msg, &git_error) catch |err|
+        return reportGitError(prog, pkg.name, "Failed to commit the update", err, git_error.text);
 }
 
 test {

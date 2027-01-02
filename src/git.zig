@@ -1,11 +1,41 @@
-pub fn commitFile(io: std.Io, dir: std.Io.Dir, file: []const u8, msg: []const u8) !void {
+/// What a failing git command wrote to the last line of its stderr, allocated from `gpa` and
+/// owned by the caller. A command that succeeds leaves `text` empty.
+pub const ErrMessage = struct {
+    gpa: std.mem.Allocator,
+    text: []const u8 = "",
+
+    pub fn deinit(message: *ErrMessage) void {
+        if (message.text.len != 0)
+            message.gpa.free(message.text);
+        message.* = undefined;
+    }
+
+    fn set(message: *ErrMessage, stderr: []const u8) void {
+        const trimmed = std.mem.trimEnd(u8, stderr, " \r\n\t");
+        if (trimmed.len == 0)
+            return;
+
+        const start = if (std.mem.lastIndexOfScalar(u8, trimmed, '\n')) |i| i + 1 else 0;
+        if (message.text.len != 0)
+            message.gpa.free(message.text);
+        message.text = message.gpa.dupe(u8, trimmed[start..]) catch "";
+    }
+};
+
+pub fn commitFile(
+    io: std.Io,
+    dir: std.Io.Dir,
+    file: []const u8,
+    msg: []const u8,
+    err_message: *ErrMessage,
+) !void {
     // Stage the file explicitly. `git commit --include <file>` (what dipm used to do) fails for a
     // file git does not know about yet, which is exactly the case for a brand new `pkgs.ini`.
-    if (try runCommand(io, dir, &.{ "git", "add", "--", file }) != 0)
+    if (try runCommand(io, dir, &.{ "git", "add", "--", file }, err_message) != 0)
         return error.GitAddFailed;
 
     // Limiting the commit to `file` keeps staged changes of other files out of the commit.
-    return switch (try runCommand(io, dir, &.{ "git", "commit", "-m", msg, "--", file })) {
+    return switch (try runCommand(io, dir, &.{ "git", "commit", "-m", msg, "--", file }, err_message)) {
         0 => {},
         else => error.GitCommitFailed,
     };
@@ -37,17 +67,26 @@ pub fn hasDiffForFile(
     return std.mem.trim(u8, res.stdout, " \r\n\t").len != 0;
 }
 
-fn runCommand(io: std.Io, dir: std.Io.Dir, argv: []const []const u8) !u8 {
-    var child = try std.process.spawn(io, .{
+fn runCommand(
+    io: std.Io,
+    dir: std.Io.Dir,
+    argv: []const []const u8,
+    err_message: *ErrMessage,
+) !u8 {
+    const res = try std.process.run(err_message.gpa, io, .{
         .argv = argv,
-        .stdin = .ignore,
-        .stdout = .ignore,
-        .stderr = .ignore,
         .cwd = .{ .dir = dir },
     });
+    defer err_message.gpa.free(res.stdout);
+    defer err_message.gpa.free(res.stderr);
 
-    return switch (try child.wait(io)) {
-        .exited => |code| code,
+    return switch (res.term) {
+        .exited => |code| blk: {
+            // Keep why it failed, so the caller can show it instead of only an error name.
+            if (code != 0)
+                err_message.set(res.stderr);
+            break :blk code;
+        },
         else => error.ProcessExitedAbnormally,
     };
 }
@@ -350,10 +389,56 @@ test createCommitMessage {
     );
 }
 
+fn runGit(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, argv: []const []const u8) !void {
+    const res = try std.process.run(gpa, io, .{ .argv = argv, .cwd = .{ .dir = dir } });
+    defer gpa.free(res.stdout);
+    defer gpa.free(res.stderr);
+
+    switch (res.term) {
+        .exited => |code| if (code != 0) return error.CommandFailed,
+        else => return error.CommandFailed,
+    }
+}
+
+test commitFile {
+    const io = std.testing.io;
+    const gpa = std.testing.allocator;
+
+    var tmp_dir = try fs.zigCacheTmpDir(io, .{});
+    defer tmp_dir.deleteAndClose(io);
+
+    // `git` is not available everywhere. If it is not, there is nothing to test here.
+    runGit(gpa, io, tmp_dir.dir, &.{ "git", "init", "--quiet", "repo" }) catch |err| switch (err) {
+        error.FileNotFound => return error.SkipZigTest,
+        else => |e| return e,
+    };
+
+    var repo_dir = try tmp_dir.dir.openDir(io, "repo", .{});
+    defer repo_dir.close(io);
+
+    // A failing pre-commit hook makes `git commit` fail and say why.
+    try runGit(gpa, io, repo_dir, &.{
+        "sh",                                                                                                                                   "-c",
+        "mkdir -p .git/hooks && printf '#!/bin/sh\\necho not today >&2\\nexit 1\\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit",
+    });
+    try repo_dir.writeFile(io, .{ .sub_path = "file", .data = "1" });
+
+    var err_message: ErrMessage = .{ .gpa = gpa };
+    defer err_message.deinit();
+
+    try std.testing.expectError(
+        error.GitCommitFailed,
+        commitFile(io, repo_dir, "file", "add a file", &err_message),
+    );
+    try std.testing.expectEqualStrings("not today", err_message.text);
+}
+
 test {
     _ = Package;
     _ = Packages;
 }
+
+const fs = @import("fs.zig");
 
 const Package = @import("Package.zig");
 const Packages = @import("Packages.zig");

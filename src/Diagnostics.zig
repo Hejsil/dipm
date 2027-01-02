@@ -260,6 +260,7 @@ pub fn genericError(diag: *Diagnostics, failure: GenericError) !void {
         .id = try diag.arena().dupe(u8, failure.id),
         .msg = try diag.arena().dupe(u8, failure.msg),
         .err = failure.err,
+        .detail = try diag.arena().dupe(u8, failure.detail),
     });
 }
 
@@ -427,10 +428,14 @@ pub const GenericError = struct {
     id: []const u8,
     msg: []const u8,
     err: anyerror,
+    /// What the failing command said, when there is something to show beyond the error name.
+    detail: []const u8 = "",
 
     fn print(this: @This(), esc: Escapes, writer: *std.Io.Writer) !void {
         try writer.print("{s}{s}{s}\n", .{ esc.bold, this.id, esc.reset });
         try writer.print("│   {s}\n", .{this.msg});
+        if (this.detail.len != 0)
+            try writer.print("│   {s}\n", .{this.detail});
         try writer.print("└──   {s}\n", .{@errorName(this.err)});
     }
 };
