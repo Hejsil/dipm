@@ -410,7 +410,10 @@ pub const DownloadFailedWithStatus = struct {
     status: std.http.Status,
 
     fn print(this: @This(), esc: Escapes, writer: *std.Io.Writer) !void {
-        try writer.print("{s}{s} {s}{s}\n", .{ esc.bold, this.name, this.version, esc.reset });
+        try writer.print("{s}{s}", .{ esc.bold, this.name });
+        if (this.version.len != 0)
+            try writer.print(" {s}", .{this.version});
+        try writer.print("{s}\n", .{esc.reset});
         try writer.print("│   Failed to download\n", .{});
         try writer.print("│     url:   {s}\n", .{this.url});
         try writer.print("└──   status: {} {s}\n", .{

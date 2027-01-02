@@ -93,8 +93,15 @@ pub fn download(options: DownloadOptions) !Packages {
             .progress = download_node,
         });
 
-        if (result.status != .ok)
-            return error.DownloadGotNoneOkStatusCode; // TODO: Diagnostics
+        if (result.status != .ok) {
+            try options.diagnostics.downloadFailedWithStatus(.{
+                .name = "pkgs.ini",
+                .version = "",
+                .url = options.pkgs_uri,
+                .status = result.status,
+            });
+            return Diagnostics.Error.DiagnosticsReported;
+        }
 
         // Parse before writing. An index that cannot be read must not replace the cached one,
         // because every later command reads the file, and would fail the same way until a
