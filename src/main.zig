@@ -717,7 +717,7 @@ fn pkgsAddInner(prog: *Program, add_pkg: AddPackage, options: PackagesAddOptions
     var pkgs_ini_dir = try cwd.openDir(io, pkgs_ini_dir_path, .{});
     defer pkgs_ini_dir.close(io);
 
-    const pkgs_ini_file = try pkgs_ini_dir.openFile(io, pkgs_ini_base_name, .{ .mode = .read_write });
+    const pkgs_ini_file = try pkgs_ini_dir.openFile(io, pkgs_ini_base_name, .{});
     defer pkgs_ini_file.close(io);
 
     var pkgs = try Packages.parseFile(prog.init.io, prog.init.gpa, pkgs_ini_file);
@@ -749,8 +749,7 @@ fn pkgsAddInner(prog: *Program, add_pkg: AddPackage, options: PackagesAddOptions
     }
 
     const old_pkg = try pkgs.update(pkg, .{ .description = options.update_description });
-    try pkgs.writeToFile(io, pkgs_ini_file);
-    try pkgs_ini_file.sync(io);
+    try pkgs.writeToFile(io, pkgs_ini_dir, pkgs_ini_base_name);
 
     if (!options.commit)
         return;

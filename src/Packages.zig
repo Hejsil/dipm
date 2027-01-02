@@ -326,11 +326,17 @@ fn splitScalar2(string: []const u8, char: u8) [2][]const u8 {
     return .{ it.first(), it.rest() };
 }
 
-pub fn writeToFile(pkgs: Packages, io: std.Io, file: std.Io.File) !void {
+/// Writes the index into a new file that replaces the old one in one step, so a write cut
+/// short, by a crash or a full disk, cannot leave a half-written index behind.
+pub fn writeToFile(pkgs: Packages, io: std.Io, dir: std.Io.Dir, name: []const u8) !void {
+    var atomic = try dir.createFileAtomic(io, name, .{ .replace = true });
+    defer atomic.deinit(io);
+
     var file_writer_buf: [std.heap.page_size_min]u8 = undefined;
-    var file_writer = file.writer(io, &file_writer_buf);
+    var file_writer = atomic.file.writer(io, &file_writer_buf);
     try pkgs.write(&file_writer.interface);
-    try file_writer.end();
+    try file_writer.flush();
+    try atomic.replace(io);
 }
 
 pub fn write(pkgs: Packages, writer: *std.Io.Writer) !void {

@@ -2,6 +2,8 @@ arena_alloc: std.heap.ArenaAllocator,
 by_name: std.array_hash_map.String(InstalledPackage),
 
 file: ?std.Io.File,
+/// The directory the file is in. Kept open so `flush` can replace the file in one step.
+dir: ?std.Io.Dir,
 
 pub fn open(io: std.Io, gpa: std.mem.Allocator, prefix: []const u8) !InstalledPackages {
     const cwd = std.Io.Dir.cwd();
@@ -9,15 +11,19 @@ pub fn open(io: std.Io, gpa: std.mem.Allocator, prefix: []const u8) !InstalledPa
     defer prefix_dir.close(io);
 
     var own_data_dir = try prefix_dir.createDirPathOpen(io, paths.own_data_subpath, .{});
-    defer own_data_dir.close(io);
+    errdefer own_data_dir.close(io);
 
     const file = try own_data_dir.createFile(io, paths.installed_file_name, .{ .read = true, .truncate = false });
     errdefer file.close(io);
 
-    return parseFile(io, gpa, file);
+    var res = try parseFile(io, gpa, file);
+    res.dir = own_data_dir;
+    return res;
 }
 
 pub fn deinit(pkgs: *InstalledPackages, io: std.Io) void {
+    if (pkgs.dir) |dir|
+        dir.close(io);
     if (pkgs.file) |f|
         f.close(io);
 
@@ -52,6 +58,7 @@ pub fn parseReader(io: std.Io, gpa: std.mem.Allocator, reader: *std.Io.Reader) !
         .arena_alloc = .init(gpa),
         .by_name = .{},
         .file = null,
+        .dir = null,
     };
     errdefer pkgs.deinit(io);
 
@@ -65,6 +72,7 @@ pub fn parse(io: std.Io, gpa: std.mem.Allocator, string: [:0]const u8) !Installe
         .arena_alloc = .init(gpa),
         .by_name = .{},
         .file = null,
+        .dir = null,
     };
     errdefer pkgs.deinit(io);
 
@@ -136,12 +144,18 @@ fn parsePackage(pkgs: *InstalledPackages, parser: *ini.Parser) !struct {
 }
 
 pub fn flush(pkgs: InstalledPackages, io: std.Io) !void {
-    const file = pkgs.file orelse return;
+    const dir = pkgs.dir orelse return;
+
+    // Into a new file that replaces the old one in one step: a write cut short by a crash or
+    // a full disk must not leave a half-written list of installed packages behind.
+    var atomic = try dir.createFileAtomic(io, paths.installed_file_name, .{ .replace = true });
+    defer atomic.deinit(io);
 
     var file_buf: [std.heap.page_size_min]u8 = undefined;
-    var file_writer = file.writer(io, &file_buf);
+    var file_writer = atomic.file.writer(io, &file_buf);
     try pkgs.writeTo(&file_writer.interface);
-    try file_writer.end();
+    try file_writer.flush();
+    try atomic.replace(io);
 }
 
 pub fn writeTo(pkgs: InstalledPackages, writer: *std.Io.Writer) !void {
