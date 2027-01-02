@@ -152,6 +152,11 @@ pub fn installMany(pm: *PackageManager, pkg_names: []const []const u8) !void {
     // Step 1: Download the packages that needs to be installed. Can be done multithreaded.
     try downloads.run(pm);
 
+    // Record what was installed, even when a later package fails. Otherwise the files are in
+    // the prefix while installed.ini does not know about them, and installing the package again
+    // fails because its files are already there.
+    errdefer pm.installed.flush(pm.io) catch {};
+
     // Step 2: Install the new version.
     //         If this fails, packages can be left in a partially updated state
     for (downloads.jobs.items) |downloaded| {
@@ -574,6 +579,10 @@ fn updatePackages(pm: *PackageManager, pkg_names: []const []const u8, options: s
 
     // Step 1: Download the packages that needs updating. Can be done multithreaded.
     try downloads.run(pm);
+
+    // Record what was uninstalled and installed, even when a later package fails, so
+    // installed.ini keeps matching what is in the prefix.
+    errdefer pm.installed.flush(pm.io) catch {};
 
     // Step 2: Uninstall the already installed packages.
     //         If this fails, packages can be left in a partially updated state
