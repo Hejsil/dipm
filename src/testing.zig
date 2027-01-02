@@ -519,6 +519,28 @@ test "dipm install test-file && dipm update --force" {
     );
 }
 
+test "dipm install test-file 0.2.0 && dipm update test-file with a 0.1.0 index" {
+    var prefix = try setupPrefix(.{ .version = "0.2.0" });
+    defer prefix.deinit();
+
+    try prefix.run(&.{ "install", "test-file" });
+    try prefix.expectFile("stderr",
+        \\✓ test-file 0.2.0
+        \\
+    );
+
+    // Override version of packages in prefix
+    var prefix_v1 = try setupPrefix(.{ .version = "0.1.0", .prefix = prefix.prefix });
+    defer prefix_v1.deinit();
+
+    try prefix.run(&.{ "update", "test-file" });
+    try prefix.expectFile("stderr",
+        \\⚠ test-file 0.2.0
+        \\└── Package is up to date
+        \\
+    );
+}
+
 test "dipm install fails-download" {
     var prefix = try setupPrefix(.{ .version = "0.1.0" });
     defer prefix.deinit();

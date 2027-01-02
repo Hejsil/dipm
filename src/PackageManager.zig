@@ -514,7 +514,9 @@ fn updatePackages(pm: *PackageManager, pkg_names: []const []const u8, options: s
             const updated_pkg = pkgs_to_install.get(pkg_name) orelse continue;
             const updated_version = updated_pkg.info.version;
             const installed_version = installed_pkg.version;
-            if (!std.mem.eql(u8, installed_version, updated_version))
+            // Only a newer version in the index is installed. An index that is behind where the
+            // package was installed from must not take the package backwards.
+            if (Package.versionOrder(installed_version, updated_version) == .lt)
                 continue;
 
             _ = pkgs_to_install.swapRemove(pkg_name);

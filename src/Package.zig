@@ -2776,6 +2776,71 @@ fn versionFromTag(tag: []const u8) []const u8 {
     return tag;
 }
 
+/// Compares two package versions part by part. The parts are the runs of characters between
+/// `.`, `_` and `-`, and a part that is all digits is compared as a number. Extra parts count as
+/// `0`, so `1.0.0` and `1.0` are the same version, and `1.0.1` is newer than `1.0`.
+///
+/// Versions are not always plain dotted numbers: they can be dates (`2026_12_29`), have a zero
+/// padded part (`0.4.01`), or carry a suffix (`0.13.0-beta`).
+pub fn versionOrder(a: []const u8, b: []const u8) std.math.Order {
+    var a_parts = std.mem.tokenizeAny(u8, a, "./-_");
+    var b_parts = std.mem.tokenizeAny(u8, b, "./-_");
+
+    while (true) {
+        const a_part = a_parts.next();
+        const b_part = b_parts.next();
+        if (a_part == null and b_part == null)
+            return .eq;
+
+        const order = partOrder(a_part orelse "0", b_part orelse "0");
+        if (order != .eq)
+            return order;
+    }
+}
+
+fn partOrder(a: []const u8, b: []const u8) std.math.Order {
+    if (!isNumber(a) or !isNumber(b))
+        return std.mem.order(u8, a, b);
+
+    // Numbers are compared as text, without their leading zeros, so that an arbitrarily long
+    // number does not overflow.
+    const a_number = std.mem.trimStart(u8, a, "0");
+    const b_number = std.mem.trimStart(u8, b, "0");
+    if (a_number.len != b_number.len)
+        return std.math.order(a_number.len, b_number.len);
+
+    return std.mem.order(u8, a_number, b_number);
+}
+
+fn isNumber(string: []const u8) bool {
+    for (string) |c| {
+        if (!std.ascii.isDigit(c))
+            return false;
+    }
+
+    return true;
+}
+
+fn expectVersionOrder(a: []const u8, b: []const u8, expected: std.math.Order) !void {
+    try std.testing.expectEqual(expected, versionOrder(a, b));
+}
+
+test versionOrder {
+    try expectVersionOrder("1.0.0", "1.0.0", .eq);
+    try expectVersionOrder("1.0.0", "1.0", .eq);
+    try expectVersionOrder("1.0", "1.0.0", .eq);
+    try expectVersionOrder("1.0.0", "1.0.1", .lt);
+    try expectVersionOrder("1.0.1", "1.0.0", .gt);
+    try expectVersionOrder("1.10.0", "1.9.0", .gt);
+    try expectVersionOrder("0.4.01", "0.4.1", .eq);
+    try expectVersionOrder("2026_12_29", "2026_12_23", .gt);
+    try expectVersionOrder("2026.12.1", "2026_12_23", .lt);
+    try expectVersionOrder("0.13.0-alpha.11", "0.13.0", .gt);
+    try expectVersionOrder("0.13.0", "0.13.0-beta", .lt);
+    try expectVersionOrder("2", "1.99.99", .gt);
+    try expectVersionOrder("1", "1.0.0", .eq);
+}
+
 test versionFromTag {
     try std.testing.expectEqualStrings("1.8.3", versionFromTag("cli/v1.8.3"));
     try std.testing.expectEqualStrings("2024_01_01", versionFromTag("year-2024_01_01"));

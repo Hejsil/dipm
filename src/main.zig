@@ -717,6 +717,16 @@ fn pkgsAddInner(prog: *Program, add_pkg: AddPackage, options: PackagesAddOptions
         .target = .{ .os = builtin.os.tag, .arch = builtin.target.cpu.arch },
     });
 
+    // A package is never written back to an older version than the index records. A release
+    // can be re-tagged, or a project can mark an older release as the latest one, and either
+    // would take the package backwards.
+    if (pkgs.by_name.get(pkg.name)) |recorded| {
+        if (Package.versionOrder(pkg.pkg.info.version, recorded.info.version) == .lt) {
+            try prog.diag.upToDate(.{ .name = pkg.name, .version = recorded.info.version });
+            return;
+        }
+    }
+
     const old_pkg = try pkgs.update(pkg, .{ .description = options.update_description });
     try pkgs.writeToFile(io, pkgs_ini_file);
     try pkgs_ini_file.sync(io);
