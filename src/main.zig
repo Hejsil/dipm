@@ -26,11 +26,17 @@ pub fn main(init: std.process.Init) !u8 {
     try stderr.end();
 
     return if (res) |_| 0 else |err| switch (err) {
-        Diagnostics.Error.DiagnosticsReported => 1,
-        // Command line usage errors already print the relevant usage to stderr. Don't dump a
-        // stack trace on the user for them.
-        error.InvalidArgument => 1,
-        else => |e| e,
+        // Already reported, either as a diagnostic or as the usage of the command.
+        Diagnostics.Error.DiagnosticsReported, error.InvalidArgument => 1,
+        // An error that no diagnostic reported is shown as one line. The error return trace that
+        // std prints instead names no package or file the user can do anything about.
+        else => |e| blk: {
+            const stderr_file = std.Io.File.stderr();
+            stderr_file.writeStreamingAll(init.io, "error: ") catch {};
+            stderr_file.writeStreamingAll(init.io, @errorName(e)) catch {};
+            stderr_file.writeStreamingAll(init.io, "\n") catch {};
+            break :blk 1;
+        },
     };
 }
 
