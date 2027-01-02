@@ -96,10 +96,16 @@ pub fn download(options: DownloadOptions) !Packages {
         if (result.status != .ok)
             return error.DownloadGotNoneOkStatusCode; // TODO: Diagnostics
 
+        // Parse before writing. An index that cannot be read must not replace the cached one,
+        // because every later command reads the file, and would fail the same way until a
+        // download happens to succeed.
+        try pkgs.parseInto(try pkgs.arena().dupeZ(u8, content.written()));
+
         var pkgs_file_buf: [std.heap.page_size_min]u8 = undefined;
         var pkgs_file_writer = pkgs_file.writer(io, &pkgs_file_buf);
         try pkgs_file_writer.interface.writeAll(content.written());
         try pkgs_file_writer.end();
+        return pkgs;
     }
 
     var pkgs_file_reader = pkgs_file.reader(options.io, &.{});
@@ -818,6 +824,49 @@ test update {
     );
 }
 
+test download {
+    const io = std.testing.io;
+    const gpa = std.testing.allocator;
+
+    var tmp_dir = try fs.zigCacheTmpDir(io, .{});
+    defer tmp_dir.deleteAndClose(io);
+
+    const tmp_path = try tmp_dir.path(gpa);
+    defer gpa.free(tmp_path);
+
+    var prefix_dir = try std.Io.Dir.cwd().createDirPathOpen(io, tmp_path, .{});
+    defer prefix_dir.close(io);
+
+    var data_dir = try prefix_dir.createDirPathOpen(io, paths.own_data_subpath, .{});
+    defer data_dir.close(io);
+
+    const cached = "[test.info]\nversion = 0.1.0\n";
+    try data_dir.writeFile(io, .{ .sub_path = paths.pkgs_file_name, .data = cached });
+
+    // An index that cannot be parsed must not replace the one the prefix already has: every
+    // later command reads that file.
+    try prefix_dir.writeFile(io, .{ .sub_path = "broken.ini", .data = "not a section\n" });
+    const broken_uri = try std.fmt.allocPrint(gpa, "file://{s}/broken.ini", .{tmp_path});
+    defer gpa.free(broken_uri);
+
+    var diag = Diagnostics.init(io, gpa);
+    defer diag.deinit();
+
+    try std.testing.expectError(error.InvalidPackagesIni, download(.{
+        .io = io,
+        .gpa = gpa,
+        .diagnostics = &diag,
+        .progress = &Progress.global,
+        .prefix = tmp_path,
+        .pkgs_uri = broken_uri,
+        .download = .always,
+    }));
+
+    const actual = try data_dir.readFileAlloc(io, paths.pkgs_file_name, gpa, .unlimited);
+    defer gpa.free(actual);
+    try std.testing.expectEqualStrings(cached, actual);
+}
+
 test {
     _ = Diagnostics;
     _ = Package;
@@ -834,6 +883,7 @@ const Diagnostics = @import("Diagnostics.zig");
 const Package = @import("Package.zig");
 const Progress = @import("Progress.zig");
 
+const fs = @import("fs.zig");
 const fuzz = @import("fuzz.zig");
 const ini = @import("ini.zig");
 const paths = @import("paths.zig");
