@@ -569,6 +569,32 @@ pub fn update(
     }
 }
 
+/// Replaces `old_version` with `new_version` in an install entry. A package can have an empty
+/// version in a hand-written index, and `std.mem.replaceOwned` asserts on an empty needle.
+fn replaceVersion(
+    gpa: std.mem.Allocator,
+    install: []const u8,
+    old_version: []const u8,
+    new_version: []const u8,
+) ![]const u8 {
+    if (old_version.len == 0)
+        return install;
+
+    return std.mem.replaceOwned(u8, gpa, install, old_version, new_version);
+}
+
+test replaceVersion {
+    const gpa = std.testing.allocator;
+
+    const replaced = try replaceVersion(gpa, "test-0.1.0/test", "0.1.0", "0.2.0");
+    defer gpa.free(replaced);
+    try std.testing.expectEqualStrings("test-0.2.0/test", replaced);
+
+    // An index with an empty version must not assert.
+    const kept = try replaceVersion(gpa, "test-0.1.0/test", "", "0.2.0");
+    try std.testing.expectEqualStrings("test-0.1.0/test", kept);
+}
+
 /// Keeps the given install entries, with the old version in them replaced by the new one.
 fn keepInstalls(pkgs: *Packages, options: struct {
     old_version: []const u8,
@@ -579,8 +605,7 @@ fn keepInstalls(pkgs: *Packages, options: struct {
     try res.ensureUnusedCapacity(pkgs.arena(), options.old_installs.len);
 
     for (options.old_installs) |old_install| {
-        res.appendAssumeCapacity(try std.mem.replaceOwned(
-            u8,
+        res.appendAssumeCapacity(try replaceVersion(
             pkgs.arena(),
             old_install,
             options.old_version,
@@ -613,8 +638,7 @@ fn updateInstall(pkgs: *Packages, options: struct {
                 continue :outer;
             }
 
-            const old_replaced_version = try std.mem.replaceOwned(
-                u8,
+            const old_replaced_version = try replaceVersion(
                 pkgs.arena(),
                 old_install_str,
                 options.old_version,
